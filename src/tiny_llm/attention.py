@@ -31,16 +31,53 @@ class SimpleMultiHeadAttention:
         wv: mx.array,
         wo: mx.array,
     ):
-        pass
+        self.hidden_size = hidden_size
+        self.num_heads = num_heads
+        self.wq = wq
+        self.wk = wk
+        self.wv = wv
+        self.wo = wo
 
     def __call__(
         self,
-        query: mx.array,
-        key: mx.array,
-        value: mx.array,
+        query: mx.array, # N x L x E
+        key: mx.array, # N x L x E
+        value: mx.array, # N x L x E
         mask: mx.array | None = None,
     ) -> mx.array:
-        pass
+        # wq/wk/wv: (H x D) x E
+        q = query @ self.wq.T
+        k = key @ self.wk.T
+        v = value @ self.wv.T
+
+        # N.. x L x H x D
+        q = q.reshape(*q.shape[:-1], self.num_heads, -1)
+        k = k.reshape(*k.shape[:-1], self.num_heads, -1)
+        v = v.reshape(*v.shape[:-1], self.num_heads, -1)
+
+        # N.. x H x L x D
+        q = q.swapaxes(-3, -2)
+        k = k.swapaxes(-3, -2)
+        v = v.swapaxes(-3, -2)
+
+        # N.. x H x L x D
+        result = scaled_dot_product_attention_simple(
+            query=q,
+            key=k,
+            value=v,
+            mask=mask,
+        )
+
+        # N.. x L x H x D
+        result = result.swapaxes(-3, -2)
+        # N.. x L x E
+        result = result.reshape(*result.shape[:-2], self.hidden_size)
+        # wo: E x (H x D)
+        output = result @ self.wo.T
+        return output
+
+
+        
 
 
 def causal_mask(L: int, S: int, dtype: mx.Dtype) -> mx.array:
