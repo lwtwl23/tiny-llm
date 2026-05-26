@@ -1,5 +1,6 @@
 import mlx.core as mx
 from .basics import softmax, linear
+import math
 
 
 def scaled_dot_product_attention_simple(
@@ -9,7 +10,15 @@ def scaled_dot_product_attention_simple(
     scale: float | None = None,
     mask: mx.array | None = None,
 ) -> mx.array:
-    pass
+    prod = query @ mx.swapaxes(key, -1, -2)
+    dim = query.shape[-1]
+    if scale is not None:
+        prod = prod * scale
+    else:
+        prod = prod / math.sqrt(dim)
+    if mask is not None:
+        prod = prod + mask
+    return mx.softmax(prod, axis=-1) @ value
 
 
 class SimpleMultiHeadAttention:
