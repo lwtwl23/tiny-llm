@@ -91,7 +91,42 @@ def scaled_dot_product_attention_grouped(
     scale: float | None = None,
     mask: mx.array | str | None = None,
 ) -> mx.array:
-    pass
+    """
+    N.. is zero or more dimensions for batches
+    H_q is the number of query heads
+    H is the number of key/value heads (H_q must be divisible by H)
+    L is the query sequence length
+    S is the key/value sequence length
+    D is the head dimension
+
+    query: N.. x H_q x L x D
+    key: N.. x H x S x D
+    value: N.. x H x S x D
+    mask: N.. x H_q x L x S
+    output: N.. x H_q x L x D
+    """
+    H_q, L, D = query.shape[-3], query.shape[-2], query.shape[-1]
+    H, S = key.shape[-3], key.shape[-2]
+    assert H_q % H == 0, f"cannot divide H_q({H_q}) by H({H})"
+    n_repeats = H_q // H
+
+    query = query.reshape(*query.shape[:-3], H, n_repeats, L, D)
+    key = key.reshape(*key.shape[:-3], H, 1, S, D)
+    value = value.reshape(*value.shape[:-3], H, 1, S, D)
+    mask = mask.reshape(*mask.shape[:-3], H, n_repeats, L, S)
+
+    simple_output= scaled_dot_product_attention_simple(
+        query=query,
+        key=key,
+        value=value,
+        scale=scale,
+        mask=mask
+    )
+    
+    print(f"simple_output shape: {simple_output.shape}, H{H}, H_q:{H_q}, L:{L}, D:{D}, S:{S}")
+    output = simple_output.reshape(*simple_output.shape[:-4], H_q, L, D)
+    return output
+    
 
 
 def flash_attention(
