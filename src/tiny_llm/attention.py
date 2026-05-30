@@ -77,11 +77,15 @@ class SimpleMultiHeadAttention:
         return output
 
 
-        
-
-
 def causal_mask(L: int, S: int, dtype: mx.Dtype) -> mx.array:
-    pass
+    row_idx = mx.arange(L).reshape(L, 1) # (L, 1)
+    col_idx = mx.arange(S).reshape(1, S) # (1, S)
+    allowed = col_idx <= row_idx + (S - L)
+    return mx.where(
+        allowed,
+        mx.array(0, dtype=dtype),
+        mx.array(-mx.inf, dtype=dtype)
+    )
 
 
 def scaled_dot_product_attention_grouped(
@@ -113,7 +117,10 @@ def scaled_dot_product_attention_grouped(
     query = query.reshape(*query.shape[:-3], H, n_repeats, L, D)
     key = key.reshape(*key.shape[:-3], H, 1, S, D)
     value = value.reshape(*value.shape[:-3], H, 1, S, D)
-    mask = mask.reshape(*mask.shape[:-3], H, n_repeats, L, S)
+    if mask == 'causal':
+        mask = causal_mask(L, S, query.dtype)
+    elif mask is not None:
+        mask = mask.reshape(*mask.shape[:-3], H, n_repeats, L, S)
 
     simple_output= scaled_dot_product_attention_simple(
         query=query,
