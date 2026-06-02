@@ -12,7 +12,9 @@ def linear(
     w: mx.array, # O x I
     bias: mx.array | None = None, # O
 ) -> mx.array: # N x O
-    return x @ w.T + bias
+    if bias is not None:
+        return x @ w.T + bias
+    return x @ w.T
 
 
 def silu(x: mx.array) -> mx.array:

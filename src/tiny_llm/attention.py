@@ -130,7 +130,7 @@ def scaled_dot_product_attention_grouped(
         mask=mask
     )
     
-    print(f"simple_output shape: {simple_output.shape}, H{H}, H_q:{H_q}, L:{L}, D:{D}, S:{S}")
+    # print(f"simple_output shape: {simple_output.shape}, H:{H}, H_q:{H_q}, L:{L}, D:{D}, S:{S}")
     output = simple_output.reshape(*simple_output.shape[:-4], H_q, L, D)
     return output
     
