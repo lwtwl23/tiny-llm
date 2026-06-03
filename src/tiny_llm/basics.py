@@ -18,4 +18,7 @@ def linear(
 
 
 def silu(x: mx.array) -> mx.array:
-    pass
+    pos_sigmoid = 1 / (1 + mx.exp(-mx.abs(x)))
+    sigmoid = mx.where(x >= 0, pos_sigmoid, 1 - pos_sigmoid)
+    return x * sigmoid
+
