@@ -30,8 +30,8 @@ class Qwen3MultiHeadAttention:
         self.num_kv_heads = num_kv_heads
         self.head_dim = head_dim
         self.wq, self.wk, self.wv, self.wo = wq, wk, wv, wo
-        self.q_norm = q_norm
-        self.k_norm = k_norm
+        self.q_norm = RMSNorm(head_dim, q_norm, rms_norm_eps)
+        self.k_norm = RMSNorm(head_dim, k_norm, rms_norm_eps)
         self.rms_norm_eps = rms_norm_eps
         self.rope = RoPE(self.head_dim, max_seq_len, theta, False)
 
@@ -47,8 +47,8 @@ class Qwen3MultiHeadAttention:
         q = q.reshape(B, L, self.num_heads, self.head_dim)
         k = k.reshape(B, L, self.num_kv_heads, self.head_dim)
         v = v.reshape(B, L, self.num_kv_heads, self.head_dim)
-        q = mx.fast.rms_norm(q, weight=self.q_norm, eps=self.rms_norm_eps)
-        k = mx.fast.rms_norm(k, weight=self.k_norm, eps=self.rms_norm_eps)
+        q = self.q_norm(q)
+        k = self.k_norm(k)
         q = self.rope(q, offset=slice(0, L))
         k = self.rope(k, offset=slice(0, L))
 
@@ -121,14 +121,39 @@ class Qwen3TransformerBlock:
         max_seq_len: int = 32768,
         theta: int = 1000000,
     ):
-        pass
+        self.mha = Qwen3MultiHeadAttention(
+            hidden_size=hidden_size,
+            num_heads=num_attention_heads,
+            num_kv_heads=num_kv_heads,
+            head_dim=head_dim,
+            wq=wq,
+            wk=wk,
+            wv=wv,
+            wo=wo,
+            q_norm=q_norm,
+            k_norm=k_norm,
+            max_seq_len=max_seq_len,
+            theta=theta,
+            rms_norm_eps=rms_norm_eps,
+        )
+        self.input_norm = RMSNorm(dim=hidden_size, weight=w_input_layernorm, eps=rms_norm_eps)
+        self.post_norm = RMSNorm(dim=hidden_size, weight=w_post_attention_layernorm, eps=rms_norm_eps)
+        self.mlp = Qwen3MLP(
+            dim=hidden_size,
+            hidden_dim=intermediate_size,
+            w_gate=w_gate,
+            w_up=w_up,
+            w_down=w_down,
+        )
 
     def __call__(
         self,
         x: mx.array,
         mask: mx.array | str | None = None,
     ) -> mx.array:
-        pass
+        after_attn = self.mha(self.input_norm(x), mask=mask) + x
+        after_mlp = self.mlp(self.post_norm(after_attn))
+        return after_mlp + after_attn
 
 
 class Qwen3ModelWeek1:
