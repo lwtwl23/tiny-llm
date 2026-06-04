@@ -1,4 +1,5 @@
 import mlx.core as mx
+from mlx_lm.models.qwen3 import ModelArgs, Qwen3Model
 from .basics import linear, silu
 from .attention import scaled_dot_product_attention_grouped
 from .layer_norm import RMSNorm
@@ -56,9 +57,14 @@ class Qwen3MultiHeadAttention:
         k = k.swapaxes(-2, -3)
         v = v.swapaxes(-2, -3)
 
-        output = scaled_dot_product_attention_grouped(q, k, v, mask=mask)
+        output = scaled_dot_product_attention_grouped(
+            q.astype(mx.float32),
+            k.astype(mx.float32),
+            v.astype(mx.float32),
+            mask=mask,
+        ).astype(x.dtype)
         output = output.swapaxes(-2, -3)
-        output = output.reshape(B, L, E)
+        output = output.reshape(B, L, self.num_heads * self.head_dim)
         output = linear(output, self.wo)
         return output
 
@@ -158,10 +164,72 @@ class Qwen3TransformerBlock:
 
 class Qwen3ModelWeek1:
     def __init__(self, mlx_model: Any):
-        pass
+        model_args: ModelArgs = mlx_model.args
+        model_weights: Qwen3Model = mlx_model.model
+
+        self.layers = []
+
+        for i in range(model_args.num_hidden_layers):
+            layer_weigths = model_weights.layers[i]
+            attn = layer_weigths.self_attn
+            mlp = layer_weigths.mlp
+
+            block = Qwen3TransformerBlock(
+                num_attention_heads=model_args.num_attention_heads,
+                num_kv_heads=model_args.num_key_value_heads,
+                hidden_size=model_args.hidden_size,
+                head_dim=model_args.head_dim,
+                intermediate_size=model_args.intermediate_size,
+                rms_norm_eps=model_args.rms_norm_eps,
+                wq=dequantize_linear(attn.q_proj),
+                wk=dequantize_linear(attn.k_proj),
+                wv=dequantize_linear(attn.v_proj),
+                wo=dequantize_linear(attn.o_proj),
+                q_norm=attn.q_norm.weight,
+                k_norm=attn.k_norm.weight,
+                w_gate=dequantize_linear(mlp.gate_proj),
+                w_up=dequantize_linear(mlp.up_proj),
+                w_down=dequantize_linear(mlp.down_proj),
+                w_input_layernorm=layer_weigths.input_layernorm.weight,
+                w_post_attention_layernorm=layer_weigths.post_attention_layernorm.weight,
+                max_seq_len=model_args.max_position_embeddings,
+                theta=model_args.rope_theta,
+            )
+
+            self.layers.append(block)
+
+        self.input_embedding = Embedding(
+            vocab_size=model_args.vocab_size,
+            embedding_dim=model_args.hidden_size,
+            weight=dequantize_linear(model_weights.embed_tokens)
+        )
+
+        self.output_norm = RMSNorm(
+            dim=model_args.hidden_size,
+            weight=model_weights.norm.weight,
+            eps=model_args.rms_norm_eps,
+        )
+
+        self.tie_word_embeddings = model_args.tie_word_embeddings
+        if not self.tie_word_embeddings:
+            self.w_lm_head = dequantize_linear(model_weights.lm_head)
+
 
     def __call__(
         self,
         inputs: mx.array,
     ) -> mx.array:
-        pass
+        h = self.input_embedding(inputs)
+        L = inputs.shape[-1]
+
+        for layer in self.layers:
+            h = layer(h, mask="causal" if L > 1 else None)
+
+        out = self.output_norm(h)
+
+        if self.tie_word_embeddings:
+            out = self.input_embedding.as_linear(out)
+        else:
+            out = linear(out, self.w_lm_head)
+
+        return out
